@@ -1,0 +1,140 @@
+// Right Motor Connections
+int enA = 6;
+int in1 = 2; // High = Forward, Low = Backward
+int in2 = 3; // Low = Forward, High = Backward
+
+
+// Left Motor Connections
+int enB = 5;
+int in3 = 4; // High = Forward, Low = Backward
+int in4 = 7; // Low = Forward, High = Backward
+
+
+// Ultrasonic Sensor Pins
+const int fTrigPin = 8;  const int fEchoPin = 9;
+const int lTrigPin = 12; const int lEchoPin = 10;
+const int rTrigPin = 13; const int rEchoPin = 11;
+
+
+float safetyDistance = 15.0;
+float clearDistance = 25.0; // Distance required to consider the front clear
+int baseSpeed = 110;
+
+
+void setup() {
+  pinMode(enA, OUTPUT); pinMode(enB, OUTPUT);
+  pinMode(in1, OUTPUT); pinMode(in2, OUTPUT);
+  pinMode(in3, OUTPUT); pinMode(in4, OUTPUT);
+ 
+  pinMode(fTrigPin, OUTPUT); pinMode(fEchoPin, INPUT);
+  pinMode(lTrigPin, OUTPUT); pinMode(lEchoPin, INPUT);
+  pinMode(rTrigPin, OUTPUT); pinMode(rEchoPin, INPUT);
+ 
+  Serial.begin(9600);
+}
+
+
+// Helper function to eliminate repetitive sensor code
+int readSensor(int trig, int echo) {
+  digitalWrite(trig, LOW); delayMicroseconds(2);
+  digitalWrite(trig, HIGH); delayMicroseconds(10);
+  digitalWrite(trig, LOW);
+  long duration = pulseIn(echo, HIGH, 30000); // 30ms timeout prevents freezing
+  int distance = duration * 0.034 / 2;
+  return (distance <= 0 || distance > 400) ? 400 : distance;
+}
+
+
+void loop() {
+  // Gather Sensor Data
+  int fDistance = readSensor(fTrigPin, fEchoPin);
+  int lDistance = readSensor(lTrigPin, lEchoPin);
+  int rDistance = readSensor(rTrigPin, rEchoPin);
+
+
+  Serial.print("F: "); Serial.print(fDistance);
+  Serial.print(" | L: "); Serial.print(lDistance);
+  Serial.print(" | R: "); Serial.println(rDistance);
+ 
+  // Obstacle Avoidance Logic (Front Blocked)
+  if (fDistance < safetyDistance) {
+    Serial.println("Action: BACKING UP");
+    // Backs up to avoid crashing into a wall.
+    digitalWrite(in1, LOW); digitalWrite(in2, HIGH); // Right Backward
+    digitalWrite(in3, HIGH); digitalWrite(in4, LOW); // Left Backward
+    analogWrite(enA, 115); analogWrite(enB, 115);
+    delay(250);
+
+
+    // Stop fully to reset momentum
+    analogWrite(enA, 0);
+    analogWrite(enB, 0);
+    delay(200);
+   
+    while (fDistance < clearDistance) {
+
+
+      lDistance = readSensor(lTrigPin, lEchoPin);
+      rDistance = readSensor(rTrigPin, rEchoPin);
+
+
+    // Choose direction ONCE based on initial readings
+    if (lDistance > rDistance) {
+      Serial.println("Action: PIVOT LEFT UNTIL CLEAR");
+      // Set motor directions for Left Pivot
+      digitalWrite(in1, HIGH); digitalWrite(in2, LOW);
+      digitalWrite(in3, HIGH);  digitalWrite(in4, LOW);
+    }
+    else {
+      Serial.println("Action: PIVOT RIGHT UNTIL CLEAR");
+      // Set motor directions for Right Pivot
+      digitalWrite(in1, LOW);  digitalWrite(in2, HIGH);
+      digitalWrite(in3, LOW); digitalWrite(in4, HIGH);
+    }
+   
+    // Engage motors for the turn
+    analogWrite(enA, 120); analogWrite(enB, 120);
+   
+    // Update front distance
+    fDistance = readSensor(fTrigPin, fEchoPin);
+    Serial.print("Turning... Current F: "); Serial.println(fDistance);
+    }
+    // Brief pause after turn finishes to prevent overshooting the straight path
+    analogWrite(enA, 0); analogWrite(enB, 0);
+    delay(100);
+  }
+  // Wall Following / Straight Line Logic (Front Clear)
+  else {
+    // Both motors set to forward direction
+    digitalWrite(in1, HIGH); digitalWrite(in2, LOW);
+    digitalWrite(in3, LOW); digitalWrite(in4, HIGH);
+   
+    int speedA = baseSpeed;
+    int speedB = baseSpeed;
+   
+    // Proportional Correction if too close to side walls
+    if (lDistance < 25 || rDistance < 25) {
+
+
+      int error = rDistance - lDistance;
+
+
+      float Kp = 1.5;
+      int correction = error * Kp;
+     
+      // Apply correction to actually keeps Micromouse centered
+      speedA = baseSpeed - correction;
+      speedB = baseSpeed + correction;
+     
+      // Motor Speed Constraints
+      speedA = constrain(speedA, 90, 160);
+      speedB = constrain(speedB, 90, 160);
+    }
+
+
+    analogWrite(enA, speedA);
+    analogWrite(enB, speedB);
+    Serial.println("Action: FORWARD WITH CORRECTION");
+  }
+  delay(30);
+}
